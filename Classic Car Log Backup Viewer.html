@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classic Car Log Backup Viewer</title>
+<style>
+  :root {
+    --bg: #f5f6f7; --card: #ffffff; --text: #1c1f23; --muted: #5f6b76; --line: #e1e5e9;
+    --accent: #0f6b6b; --accent-soft: #e2f0f0; --warn: #b3261e; --ok: #2e7d32;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121416; --card: #1b1e21; --text: #e8eaec; --muted: #9aa5af; --line: #2c3136;
+      --accent: #5bbaba; --accent-soft: #1b3232; --warn: #ff8a80; --ok: #81c784;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line);
+           padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  header h1 { font-size: 17px; margin: 0 auto 0 0; }
+  button, .button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+                    border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  main { max-width: 1000px; margin: 0 auto; padding: 20px; }
+  #drop { border: 2px dashed var(--line); border-radius: 14px; padding: 48px 24px; text-align: center;
+          background: var(--card); margin-top: 24px; }
+  #drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  #drop h2 { margin: 0 0 8px; font-size: 20px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .error { color: var(--warn); font-weight: 600; }
+  .summary { margin: 4px 0 16px; }
+  nav.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  nav.chips a { text-decoration: none; color: var(--accent); background: var(--accent-soft);
+                padding: 4px 12px; border-radius: 999px; font-size: 14px; }
+  section.vehicle { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+                    padding: 20px 22px; margin-bottom: 24px; }
+  section.vehicle > h2 { margin: 0 0 4px; font-size: 22px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 6px;
+           background: var(--accent-soft); color: var(--accent); margin-left: 8px; vertical-align: middle; }
+  .badge.warn { color: var(--warn); background: transparent; border: 1px solid var(--warn); }
+  h3 { font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+       margin: 22px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  dl.details { display: grid; grid-template-columns: max-content 1fr; gap: 3px 18px; margin: 10px 0 0; }
+  dl.details dt { color: var(--muted); }
+  dl.details dd { margin: 0; }
+  .notes { white-space: pre-wrap; }
+  .item { border-top: 1px solid var(--line); padding: 10px 0; }
+  .item:first-of-type { border-top: none; }
+  .item-head { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+  .item-head strong { font-size: 15px; }
+  .label { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .text { white-space: pre-wrap; }
+  .photos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .photos a { display: block; }
+  .photos img { width: 120px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line);
+                background: var(--bg); }
+  .docs { margin: 6px 0 0; padding-left: 20px; }
+  .docs a { color: var(--accent); }
+  ul.plain { list-style: none; padding: 0; margin: 0; }
+  ul.plain li { padding: 4px 0; }
+  .overdue { color: var(--warn); }
+  .done { color: var(--muted); text-decoration: line-through; }
+  details.deleted { margin-top: 10px; }
+  footer { text-align: center; padding: 24px; }
+  @media print {
+    header, #drop, nav.chips, .no-print { display: none !important; }
+    body { background: #fff; color: #000; font-size: 11pt; }
+    main { padding: 0; max-width: none; }
+    section.vehicle { border: none; padding: 0; page-break-after: always; }
+    .item { page-break-inside: avoid; }
+    .photos img { width: 90px; height: 90px; }
+    a { color: #000; text-decoration: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Classic Car Log Backup Viewer</h1>
+  <button id="openButton" class="primary">Open Backup…</button>
+  <button id="printButton" disabled>Print</button>
+  <button id="jsonButton" disabled title="The vehicle data as neatly laid-out text">Save Readable Text</button>
+  <button id="csvButton" disabled title="Every repair, for Excel or Numbers">Save Repairs Spreadsheet</button>
+  <input id="fileInput" type="file" hidden>
+</header>
+
+<main>
+  <div id="drop">
+    <h2>Open a Classic Car Log backup</h2>
+    <p>Drag a <strong>.garagebackup</strong> file here, or use <strong>Open Backup…</strong></p>
+    <p class="muted small">The file is read on this computer only. Nothing is uploaded, and this page works without an internet connection.</p>
+    <p id="error" class="error"></p>
+  </div>
+  <div id="output"></div>
+</main>
+
+<footer class="muted small no-print">Classic Car Log Backup Viewer · reads backups from version 1.0 onwards</footer>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------------------------
+// Reading the file
+//
+// A backup made by Classic Car Log 1.2 or later is laid out like this:
+//   "GARAGEBK1\n"          10 bytes
+//   length of the data     8 bytes (little-endian)
+//   the data               text (JSON): vehicles, records, and a table of the files that follow
+//   photos and documents   one after another, as listed in that table
+// Older backups are the text (JSON) alone, with no photos.
+// ---------------------------------------------------------------------------------------------
+
+const MAGIC = "GARAGEBK1\n";
+
+async function parseBackup(file) {
+  const headBuffer = await file.slice(0, 18).arrayBuffer();
+  const head = new Uint8Array(headBuffer);
+  const isArchive = head.length === 18 && new TextDecoder().decode(head.slice(0, 10)) === MAGIC;
+
+  if (isArchive) {
+    const length = Number(new DataView(headBuffer).getBigUint64(10, true));
+    if (!(length > 0) || 18 + length > file.size) {
+      throw new Error("This backup file is damaged or incomplete.");
+    }
+    let manifest;
+    try {
+      manifest = JSON.parse(await file.slice(18, 18 + length).text());
+    } catch {
+      throw new Error("This backup file is damaged or incomplete.");
+    }
+    const dataStart = 18 + length;
+    const media = new Map();
+    for (const entry of manifest.files || []) {
+      const start = dataStart + Number(entry.offset);
+      const end = start + Number(entry.length);
+      if (start >= dataStart && end <= file.size) media.set(entry.path, { start, end });
+    }
+    return { manifest, media, file };
+  }
+
+  let vehicles;
+  try {
+    vehicles = JSON.parse(await file.text());
+  } catch {
+    throw new Error("This doesn't look like a Classic Car Log backup file.");
+  }
+  if (!Array.isArray(vehicles)) throw new Error("This doesn't look like a Classic Car Log backup file.");
+  return { manifest: { version: 0, vehicles, files: [] }, media: new Map(), file };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Photos and documents
+// ---------------------------------------------------------------------------------------------
+
+let current = null;       // the backup on screen
+let objectURLs = [];      // released when another backup is opened
+
+function baseName(path) { return String(path).split("/").pop(); }
+
+/** "doc-1A2B3C4D-Invoice.pdf" -> "Invoice.pdf" (same rule as the app). */
+function documentName(path) {
+  const name = baseName(path);
+  return name.startsWith("doc-") && name.length > 13 && name[12] === "-" ? name.slice(13) : name;
+}
+
+function mimeType(path) {
+  const ext = baseName(path).split(".").pop().toLowerCase();
+  return { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic",
+           gif: "image/gif", pdf: "application/pdf" }[ext] || "application/octet-stream";
+}
+
+/** A link to a file inside the backup, or null if it isn't there. Photos are not copied into memory. */
+function mediaURL(path) {
+  if (!current) return null;
+  let entry = current.media.get(path);
+  if (!entry) {
+    const name = baseName(path);
+    for (const [key, value] of current.media) {
+      if (baseName(key) === name) { entry = value; break; }
+    }
+  }
+  if (!entry) return null;
+  const url = URL.createObjectURL(current.file.slice(entry.start, entry.end, mimeType(path)));
+  objectURLs.push(url);
+  return url;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Formatting
+// ---------------------------------------------------------------------------------------------
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function toDate(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const date = new Date(value);
+  return isNaN(date) ? null : date;
+}
+
+function day(value) {
+  const date = toDate(value);
+  return date ? date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+}
+
+function km(value) {
+  return value === null || value === undefined ? "" : `${Number(value).toLocaleString()} km`;
+}
+
+function has(text) { return text !== null && text !== undefined && String(text).trim() !== ""; }
+
+function vehicleName(v) { return `${v.year ?? ""} ${v.make ?? ""} ${v.model ?? ""}`.trim(); }
+
+/** "RO-20260308-1A2B3C4D", built the same way as in the app. */
+function repairNumber(order) {
+  const date = toDate(order.date);
+  const pad = n => String(n).padStart(2, "0");
+  const datePart = date ? `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` : "";
+  return `RO-${datePart}-${String(order.id || "").slice(0, 8).toUpperCase()}`;
+}
+
+function kindName(kind) {
+  return kind === "maintenance" ? "Maintenance" : kind === "repair" ? "Repair" : "";
+}
+
+function newestFirst(list, key) {
+  return [...(list || [])].sort((a, b) => (toDate(b[key]) || 0) - (toDate(a[key]) || 0));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Building the page
+// ---------------------------------------------------------------------------------------------
+
+function attachments(photos, documents) {
+  let html = "";
+  if (photos && photos.length) {
+    html += `<div class="photos">` + photos.map(path => {
+      const url = mediaURL(path);
+      return url
+        ? `<a href="${url}" target="_blank" title="Open full size"><img src="${url}" alt="Photo" loading="lazy"></a>`
+        : `<span class="muted small">(a photo not in this backup)</span>`;
+    }).join("") + `</div>`;
+  }
+  if (documents && documents.length) {
+    html += `<ul class="docs">` + documents.map(path => {
+      const url = mediaURL(path);
+      return url
+        ? `<li><a href="${url}" target="_blank">${esc(documentName(path))}</a></li>`
+        : `<li class="muted">${esc(documentName(path))} (not in this backup)</li>`;
+    }).join("") + `</ul>`;
+  }
+  return html;
+}
+
+function detailsList(v) {
+  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  let built = "";
+  if (v.buildYear) built = (v.buildMonth >= 1 && v.buildMonth <= 12 ? months[v.buildMonth - 1] + " " : "") + v.buildYear;
+  const rows = [
+    ["Make", v.make], ["Model", v.model], ["Year", v.year], ["Built", built],
+    ["VIN / chassis", v.vin], ["Engine number", v.engineNumber], ["Rego", v.rego], ["Colour", v.colour],
+    ["Purchased", day(v.purchaseDate)], ["Kms at purchase", km(v.kmsAtPurchase)],
+    ["Sold / disposed of", day(v.disposalDate)], ["Last changed", day(v.modifiedAt)]
+  ].filter(([, value]) => has(value));
+  return `<dl class="details">` + rows.map(([k, value]) => `<dt>${esc(k)}</dt><dd>${esc(value)}</dd>`).join("") + `</dl>`;
+}
+
+function renderVehicle(v, index) {
+  let html = `<section class="vehicle" id="vehicle-${index}">`;
+  html += `<h2>${esc(vehicleName(v))}${v.isArchived ? `<span class="badge">Archived</span>` : ""}</h2>`;
+  html += detailsList(v);
+
+  if (has(v.notes)) html += `<h3>Notes</h3><div class="notes">${esc(v.notes)}</div>`;
+
+  if ((v.photoPaths || []).length || (v.documentPaths || []).length) {
+    html += `<h3>Photos &amp; Documents</h3>` + attachments(v.photoPaths, v.documentPaths);
+  }
+
+  const reminders = [...(v.reminders || [])].sort((a, b) =>
+    (a.isDone === b.isDone ? 0 : a.isDone ? 1 : -1) || (toDate(a.dueDate) - toDate(b.dueDate)));
+  if (reminders.length) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    html += `<h3>Reminders</h3><ul class="plain">` + reminders.map(r => {
+      const overdue = !r.isDone && toDate(r.dueDate) < today;
+      const cls = r.isDone ? "done" : overdue ? "overdue" : "";
+      return `<li class="${cls}">${r.isDone ? "✓" : "○"} ${esc(r.title)} · ${esc(day(r.dueDate))}${overdue ? " · Overdue" : ""}</li>`;
+    }).join("") + `</ul>`;
+  }
+
+  const repairs = newestFirst(v.repairOrders, "date");
+  html += `<h3>Repair History (${repairs.length})</h3>`;
+  html += repairs.length ? repairs.map(o => `
+    <div class="item">
+      <div class="item-head">
+        <strong>${esc(day(o.date))}</strong>
+        <span>${esc(km(o.kms))}</span>
+        ${kindName(o.kind) ? `<span class="badge">${esc(kindName(o.kind))}</span>` : ""}
+        <span class="muted small">${esc(repairNumber(o))}</span>
+      </div>
+      ${has(o.workDone) ? `<div class="label">Work done</div><div class="text">${esc(o.workDone)}</div>` : ""}
+      ${has(o.partsUsed) ? `<div class="label">Parts used</div><div class="text">${esc(o.partsUsed)}</div>` : ""}
+      ${attachments(o.photoPaths, o.documentPaths)}
+    </div>`).join("") : `<p class="muted">No repairs.</p>`;
+
+  const builds = newestFirst(v.buildEntries, "date");
+  if (builds.length) {
+    html += `<h3>Build Log (${builds.length})</h3>` + builds.map(b => `
+      <div class="item">
+        <div class="item-head"><strong>${esc(day(b.date))}</strong>${has(b.title) ? `<span>${esc(b.title)}</span>` : ""}</div>
+        ${has(b.text) ? `<div class="text">${esc(b.text)}</div>` : ""}
+        ${attachments(b.photoPaths, b.documentPaths)}
+      </div>`).join("");
+  }
+
+  const events = newestFirst(v.events, "date");
+  if (events.length) {
+    html += `<h3>Events &amp; Shows (${events.length})</h3>` + events.map(e => `
+      <div class="item">
+        <div class="item-head"><strong>${esc(e.title)}</strong><span>${esc(day(e.date))}</span>
+          ${has(e.location) ? `<span class="muted">${esc(e.location)}</span>` : ""}</div>
+        ${has(e.notes) ? `<div class="text">${esc(e.notes)}</div>` : ""}
+        ${attachments(e.photoPaths, e.documentPaths)}
+      </div>`).join("");
+  }
+
+  const todos = [...(v.toDoItems || [])].sort((a, b) =>
+    (a.isCompleted === b.isCompleted ? 0 : a.isCompleted ? 1 : -1) || (toDate(a.createdAt) - toDate(b.createdAt)));
+  if (todos.length) {
+    html += `<h3>To-Do</h3><ul class="plain">` + todos.map(t =>
+      `<li class="${t.isCompleted ? "done" : ""}">${t.isCompleted ? "✓" : "○"} ${esc(t.text)} <span class="muted small">· added ${esc(day(t.createdAt))}</span></li>`
+    ).join("") + `</ul>`;
+  }
+
+  return html + `</section>`;
+}
+
+function render() {
+  const { manifest, file } = current;
+  const vehicles = [...(manifest.vehicles || [])].sort((a, b) =>
+    (a.isArchived ? 1 : 0) - (b.isArchived ? 1 : 0) || vehicleName(a).localeCompare(vehicleName(b)));
+
+  let html = `<h2 style="margin:8px 0 0">${esc(file.name)}</h2>`;
+  const facts = [];
+  if (manifest.sharedVehicle) facts.push(`Co-owner file for <strong>${esc(manifest.sharedVehicle)}</strong>`);
+  if (manifest.exportedAt) facts.push(`Saved ${esc(day(manifest.exportedAt))}`);
+  facts.push(`${vehicles.length} vehicle${vehicles.length === 1 ? "" : "s"}`);
+  facts.push(`${current.media.size} photo/document file${current.media.size === 1 ? "" : "s"}`);
+  if (manifest.version === 0) facts.push("older backup format (no photos)");
+  html += `<p class="summary muted">${facts.join(" · ")}</p>`;
+
+  if (vehicles.length > 1) {
+    html += `<nav class="chips">` + vehicles.map((v, i) =>
+      `<a href="#vehicle-${i}">${esc(vehicleName(v))}</a>`).join("") + `</nav>`;
+  }
+  html += vehicles.map(renderVehicle).join("");
+
+  const deleted = manifest.deleted || [];
+  if (deleted.length) {
+    html += `<details class="deleted no-print"><summary class="muted">Deleted items remembered in this backup (${deleted.length})</summary>
+      <ul>` + newestFirst(deleted, "deletedAt").map(d =>
+        `<li>${esc(d.label || d.kind)} · deleted ${esc(day(d.deletedAt))}</li>`).join("") + `</ul></details>`;
+  }
+
+  document.getElementById("output").innerHTML = html;
+  document.getElementById("drop").style.display = "none";
+  for (const id of ["printButton", "jsonButton", "csvButton"]) document.getElementById(id).disabled = false;
+  window.scrollTo(0, 0);
+}
+
+async function open(file) {
+  const error = document.getElementById("error");
+  error.textContent = "";
+  try {
+    const backup = await parseBackup(file);
+    objectURLs.forEach(URL.revokeObjectURL);
+    objectURLs = [];
+    current = backup;
+    render();
+  } catch (e) {
+    document.getElementById("drop").style.display = "";
+    error.textContent = e.message || String(e);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Saving readable copies
+// ---------------------------------------------------------------------------------------------
+
+function download(text, name, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function stem() { return current.file.name.replace(/\.[^.]+$/, ""); }
+
+function saveReadableText() {
+  const { files, ...data } = current.manifest;   // the file table is only useful to the app
+  download(JSON.stringify(data, null, 2), `${stem()} (readable).json`, "application/json");
+}
+
+function saveRepairsCSV() {
+  const cell = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const rows = [["Vehicle", "Rego", "Repair number", "Date", "Kms", "Type", "Work done", "Parts used", "Photos", "Documents"]];
+  for (const v of current.manifest.vehicles || []) {
+    for (const o of newestFirst(v.repairOrders, "date")) {
+      const date = toDate(o.date);
+      rows.push([vehicleName(v), v.rego, repairNumber(o), date ? date.toISOString().slice(0, 10) : "",
+                 o.kms, kindName(o.kind), o.workDone, o.partsUsed,
+                 (o.photoPaths || []).length, (o.documentPaths || []).map(documentName).join("; ")]);
+    }
+  }
+  // The leading mark helps Excel read accented characters correctly.
+  download("\uFEFF" + rows.map(r => r.map(cell).join(",")).join("\r\n"), `${stem()} repairs.csv`, "text/csv");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------------------------------------
+
+const input = document.getElementById("fileInput");
+document.getElementById("openButton").onclick = () => input.click();
+input.onchange = () => { if (input.files[0]) open(input.files[0]); input.value = ""; };
+document.getElementById("printButton").onclick = () => window.print();
+document.getElementById("jsonButton").onclick = saveReadableText;
+document.getElementById("csvButton").onclick = saveRepairsCSV;
+
+const drop = document.getElementById("drop");
+for (const name of ["dragenter", "dragover"]) {
+  document.addEventListener(name, e => { e.preventDefault(); drop.classList.add("over"); });
+}
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) drop.classList.remove("over"); });
+document.addEventListener("drop", e => {
+  e.preventDefault();
+  drop.classList.remove("over");
+  const file = e.dataTransfer.files[0];
+  if (file) open(file);
+});
+</script>
+</body>
+</html>
